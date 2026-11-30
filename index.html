@@ -2446,7 +2446,7 @@ async function writeWithClaude() {
     if (taskText) content.push({ type: "text", text: (claudeTasks.length ? "Aufgabe (Text, zusätzlich zu den Bildern):\n" : "") + taskText });
     const params = {
       model: CLAUDE_MODEL,
-      max_tokens: 32000,
+      max_tokens: claudeMode === "code" ? 96000 : 32000,   // code: whole solution + thinking in one answer
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",   // if Opus declines, the API retries on a fallback model
       output_config: { effort: $("cEffort").value || "high" },
@@ -2499,8 +2499,10 @@ async function writeWithClaude() {
       codeFiles = files; codeCur = 0; codeStop = true; renderFiles();
       setBoxText(files[0].code); renderFiles();
       const big = files.find((f) => f.code.length > RUN_MAX_CHARS);
+      const cut = msg.stop_reason === "max_tokens";
       cMsg(`${files.length} ${files.length === 1 ? "file" : "files"} (≈ $${cost.toFixed(2)}${burnt}). Open the file in the IDE, then press Caps Lock on the PC.`
-        + (big ? " Warning: " + big.path + " is too long for the Flipper, it will be sent while typing." : ""), "good");
+        + (cut ? ` The last file (${files[files.length - 1].path}) is probably incomplete — do the rest in a second run (e.g. "nur die Tests" or "nur den Controller").` : "")
+        + (big ? " Note: " + big.path + " is long, it is sent while typing." : ""), cut ? "bad" : "good");
     } else {
       const text = plainText(raw);
       if (!text) throw new Error("Claude sent no text back. Try again.");
