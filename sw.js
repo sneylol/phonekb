@@ -1,7 +1,7 @@
 // Offline cache for Phone Keyboard. Bump VERSION when you change any file.
-const VERSION = "phonekb-v47-code2";
+const VERSION = "phonekb-v48-seed";
 const FILES = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png",
-  "./code/seed.md", "./code/plue-modelling-server.pdf", "./code/plue-api-customers.pdf", "./code/plf-2026-06-03.pdf"];
+  "./code/seed.md", "./code/plue-modelling-server.pdf", "./code/plue-api-customers.pdf", "./code/plf-2026-06-03.pdf", "./code/seed-project.md"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
