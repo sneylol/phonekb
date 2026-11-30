@@ -150,6 +150,21 @@
   #cSet input, #cSet select { font: inherit; font-size: 16px; width: 100%; margin-top: 4px; padding: 9px; border-radius: 8px;
     border: 1px solid #333843; background: var(--panel); color: var(--text); }
   #cInstr { height: 120px; margin-top: 4px; font-size: 14px; }
+  /* ---- code mode ---- */
+  #cModes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px 8px 0; }
+  #cModes button { padding: 10px 0; font-weight: 600; }
+  #cModes button.on { background: var(--key-active); color: #111; }
+  #cFiles { display: flex; flex-direction: column; gap: 6px; padding: 6px 0 0; }
+  .cfile { display: flex; align-items: center; gap: 8px; background: var(--panel); border: 1px solid #333843; border-radius: 8px; padding: 8px; }
+  .cfile .p { flex: 1; min-width: 0; font-size: 12px; word-break: break-all; }
+  .cfile .p small { display: block; color: var(--muted); }
+  .cfile button { padding: 8px 12px; flex: none; }
+  .cfile.cur { border-color: var(--key-active); }
+  .cfile.done .p { color: var(--muted); }
+  .cfile.done .p::before { content: "✓ "; color: var(--ok); }
+  .codehint { font-size: 12px; color: var(--muted); padding: 6px 2px 0; }
+  body:not(.codemode) .codeonly, body:not(.codemode) #cFiles { display: none; }
+  body.codemode .textonly { display: none; }
   /* screen lock while Claude writes: nothing behind it can be tapped by accident */
   #cLock { display: none; position: fixed; inset: 0; z-index: 30; background: rgba(10, 11, 14, .94);
     flex-direction: column; align-items: center; justify-content: center; gap: 22px; padding: 24px; touch-action: none; }
@@ -290,6 +305,7 @@
 
 <div id="cpanel">
   <header><div class="rdot" id="cdot"></div><b style="flex:1">Write with Claude</b><button id="cclose" style="padding:8px 16px">Done</button></header>
+  <div id="cModes"><button id="mText">Text</button><button id="mCode">Code</button></div>
   <div class="csec">
     <h4>Task (photos, text or both)</h4>
     <div class="row r2"><button id="cCam">📷 Camera</button><button id="cLib">🖼 Photos</button></div>
@@ -301,7 +317,10 @@
     <div id="cMsg" class="cmsg"></div>
   </div>
   <div class="csec">
-    <h4>Text to type</h4>
+    <h4 class="textonly">Text to type</h4>
+    <h4 class="codeonly">Files to type</h4>
+    <div id="cFiles"></div>
+    <div class="codehint codeonly">Open (or create) the file in the IDE, then <b>Tippen</b>. Indentation is left to the editor. After all files: format (VS Code Strg+K Strg+F, Visual Studio Strg+E, D). Caps Lock pauses, Stop ends.</div>
     <textarea id="cOut" placeholder="Claude's text appears here (you can edit it). It's stored on the Flipper: press Caps Lock on the PC to type it."></textarea>
     <div id="cStore" class="storeinfo"></div>
     <div class="row r2"><button id="cPause" class="pausebtn">Pause</button><button id="cStop">Stop</button></div>
@@ -310,6 +329,8 @@
     <summary>Claude settings</summary>
     <label>API key (stays on this phone)<input id="cKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…"></label>
     <label>Instruction<textarea id="cInstr"></textarea></label>
+    <label class="codeonly"><input id="cAuto" type="checkbox" checked> Hand the next file over after each one (Caps Lock still starts it)</label>
+    <label class="codeonly"><input id="cBuiltin" type="checkbox" checked> Exam examples as references (PLÜ/PLF PDFs + seed conventions), from this site</label>
     <label>Effort<select id="cEffort"><option value="low">Low (fastest)</option><option value="medium">Medium</option><option value="high">High (best texts)</option></select></label>
     <label>References (sent with every task; images, PDF, Word, PowerPoint, Excel, text…): <span id="cRefCount">none</span></label>
     <div class="row r2" style="padding: 6px 4px 0"><button id="cRefAdd">Add references</button><button id="cRefClear">Remove all</button></div>
@@ -667,6 +688,7 @@ function readProgress(dv) {
   if (dv.byteLength >= 6) runsAccepted = dv.getUint8(5);
   if (running !== flipperRunning) {
     flipperRunning = running;
+    if (running) codeStop = false; else if (!claudeBusy) advanceCode();
     if (!running && $("err").textContent === BUSY_HINT) showErr("");
     // (e.g. after reconnecting while the Flipper was typing a text by itself)
     if (connected && !bulkRunning && !paused && !capsPaused)
@@ -694,7 +716,8 @@ async function capsStart() {
   if (!$("capsClip").checked || !connected || bulkRunning || playing || flipperRunning) return;   // while typing, Caps Lock pauses (on the Flipper)
   const capsBefore = !capsOn;   // this press flipped it
   let text = "", clipProblem = "";
-  try {
+  if (claudeMode === "code" && $("bulk").value) clipProblem = "Code mode: the file in the box counts";
+  else try {
     text = await navigator.clipboard.readText();
     if (!text) clipProblem = "the clipboard is empty";
   } catch (e) {
@@ -928,8 +951,9 @@ function charToKey(ch) {
 
 // Normalise phone-keyboard characters to what the Flipper can type:
 // ASCII plus the German keys (umlauts, ß, §, °, ´, ², ³, €, µ).
+const DEBURR = { "à":"a","á":"a","â":"a","ã":"a","å":"a","ā":"a","ă":"a","ą":"a","æ":"ae","ç":"c","ć":"c","č":"c","ď":"d","đ":"d","è":"e","é":"e","ê":"e","ë":"e","ē":"e","ė":"e","ę":"e","ě":"e","ĝ":"g","ğ":"g","ģ":"g","ì":"i","í":"i","î":"i","ï":"i","ī":"i","į":"i","ı":"i","ĺ":"l","ļ":"l","ł":"l","ľ":"l","ñ":"n","ń":"n","ň":"n","ņ":"n","ò":"o","ó":"o","ô":"o","õ":"o","ō":"o","ő":"o","ø":"o","œ":"oe","ŕ":"r","ř":"r","ś":"s","š":"s","ş":"s","ș":"s","ť":"t","ţ":"t","ț":"t","ù":"u","ú":"u","û":"u","ū":"u","ů":"u","ű":"u","ų":"u","ý":"y","ÿ":"y","ź":"z","ż":"z","ž":"z","À":"A","Á":"A","Â":"A","Ã":"A","Å":"A","Ç":"C","Č":"C","È":"E","É":"E","Ê":"E","Ë":"E","Ě":"E","Ì":"I","Í":"I","Î":"I","Ï":"I","Ñ":"N","Ò":"O","Ó":"O","Ô":"O","Õ":"O","Ø":"O","Ś":"S","Š":"S","Ù":"U","Ú":"U","Û":"U","Ů":"U","Ý":"Y","Ž":"Z" };
 function toAscii(s) {
-  return s.normalize("NFC").replace(/[‘’‚′]/g, "'").replace(/[“”„″]/g, '"')
+  return s.normalize("NFC").replace(/[àáâãåāăąæçćčďđèéêëēėęěĝğģìíîïīįıĺļłľñńňņòóôõōőøœŕřśšşșťţțùúûūůűųýÿźżžÀÁÂÃÅÇČÈÉÊËĚÌÍÎÏÑÒÓÔÕØŚŠÙÚÛŮÝŽ]/g, (c) => DEBURR[c] || c).replace(/[‘’‚′]/g, "'").replace(/[“”„″]/g, '"')
     .replace(/[–—−]/g, "-").replace(/…/g, "...").replace(/ /g, " ")
     .replace(/[^\x09\x0A\x20-\x7EäöüÄÖÜß§°´²³€µ]/g, "");
 }
@@ -939,7 +963,7 @@ function toAscii(s) {
 function typeText(s, human = false) {
   s = toAscii(s);
   if (!s) return;
-  const op = human && humanOn() ? OP.HTEXT : OP.TEXT;
+  const op = human && humanOn() && !codeTyping ? OP.HTEXT : OP.TEXT;
   if (mods) {                          // e.g. Ctrl armed + "c" => Ctrl+C
     for (const ch of s) { const k = charToKey(ch); if (k) tap(k); }
     return;
@@ -1009,6 +1033,7 @@ function typeDelay() { return DELAY_STEPS[Math.max(0, Math.min(DELAY_STEPS.lengt
 function msPerLetter() { return (cfgChar ? typeDelay() : 2) + 8; }
 // Tell the Flipper to stop typing and drop whatever it still has queued
 function stopTyping() {
+  if (claudeMode === "code") codeStop = true;
   queue = []; backlogMs = 0; setPaused(false, false); stopPending = true; pump();
   if (storing) { storing = false; storedText = null; scheduleStore(1500); }   // its packets were dropped: store it again
 }
@@ -1223,7 +1248,7 @@ async function typeOnFlipper(raw, capsBefore) {
     const part = bytes.slice(i, i + TEXT_CHUNK);
     send(OP.RUN_DATA, part.length, ...part);
   }
-  send(OP.RUN_END, (humanOn() ? 1 : 0) | (capsBefore === null ? 0 : (2 | (capsBefore ? 4 : 0))));
+  send(OP.RUN_END, ((humanOn() && !codeTyping) ? 1 : 0) | (capsBefore === null ? 0 : (2 | (capsBefore ? 4 : 0))));
   await waitFlipperDone(() => {
     if (!paused) setStatus(`Sending the text to the Flipper… ${Math.min(99, Math.round((flipperDone - doneBefore) / total * 100))}%`, connected);
     return bulkCancel;
@@ -1980,6 +2005,122 @@ function plainText(s) {
 }
 function todayText() { return new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }); }
 const WEB_MAX_WORDS = 200;   // a task this short (and no photos) may name a text instead of giving it
+// ---- code mode ----
+const DEFAULT_CODE_INSTR = "Du schreibst vollstaendige, kompilierbare C#-Loesungen fuer die POS-Pruefung (.NET 10, EF Core, xUnit v3, Shouldly, NSubstitute, FluentValidation). Antworte nur mit ganzen Dateien im vorgegebenen Format, ohne Text davor oder danach, ohne ```-Zaeune und ohne Auslassungen. Jede Anforderung bekommt Code und Tests. Was unklar ist, entscheidest du einfach und schreibst einen // Annahme:-Kommentar.";
+const CODE_RULES = `Programming mode. You write the complete solution as files for the exam seed POS_exam_dotnet_seed (C# 14 / .NET 10, EF Core 10 Sqlite, xUnit v3, Shouldly, NSubstitute, FluentValidation, nullable + implicit usings enabled).
+
+Output format: one block per file, in this order (models/entities, then context or service, then controller, then tests), nothing else in the answer:
+
+=== DATEI: <project-relative path>
+<complete file content>
+
+Rules:
+- Only file blocks: no prose, no code fences, no "..." placeholders. Always complete files.
+- Paths: part 1 -> src/Aufgabe1_ORMapping/Model/<Name>.cs and Infrastructure/AppDbContext.cs, tests -> tests/Aufgabe1_ORMapping.Test/<Name>Tests.cs. Part 2 -> src/Aufgabe2_BusinessServices/..., tests -> tests/Aufgabe2_BusinessServices.Test/... Part 3 -> src/Aufgabe3_RestfulApi/Controllers|Models|Dtos|Cmds|Services/<Name>.cs, tests -> tests/Aufgabe3_RestfulApi.Test/... Never create projects, never change .csproj files (the packages are centrally managed and available).
+- One public type per file, file named after the type. file-scoped namespace, 4 spaces, records for DTOs, commands and value objects, primary constructors for controllers and services, sealed where possible.
+- Every requirement gets a test. Untested classes count as missing.
+- Modelling: validate in the constructor (ArgumentException), value objects as records with parsing, enums via HasConversion to char/string through static helper methods (a switch expression directly in the lambda fails), IsRequired/MaxLength, unique index where demanded, bidirectional HasOne/WithMany, TPH via HasDiscriminator, value-object collections via ComplexCollection/ToJson or OwnsMany with a shadow key (Sqlite needs one), clear the change tracker before loading in tests, [Collection("Sequential")].
+- Service: no EF, no ASP.NET. Plain classes, LINQ, result DTOs, custom exceptions, [Theory]/[InlineData] and border cases, test data built inside the tests.
+- API: [ApiController], route api/..., exactly the status codes the task asks for (200, 201 + CreatedAtAction, 204, 400, 404, 409). DTOs out, commands in with FluentValidation validators. Service interface plus stub throwing NotImplementedException, registered in Program.cs. Tests through TestWebApplicationFactory with Substitute.For<IService>(), checking status and data, with Received(1)/DidNotReceive() where it matters. Enums as JSON text via JsonStringEnumConverter. Top grade means pagination (?page=&pageSize=, defaults, 1..100, else 400) and HATEOAS links in the DTO.
+- Theory questions: answer them in YOUR-NAME-answers-to-theory-questions.md as "1b, 2a, ..." with the short reason the task asks for, as the last file.
+- The exam PC is Windows 10 with a German keyboard: identifiers ASCII, umlauts only in comments and strings.
+- A PLÜ has only TWO of the three parts: produce files only for the parts the task really asks for. Never add files for a part that isn't in the task.
+- The seed or the task may already contain code (classes, interfaces, DTOs, tests, a partial controller). Read it from the photos and build on it: keep its names, namespaces, signatures and existing members, only add or change what the task requires, and output a given file only when it has to change (then complete). If the task's wording and the pre-given code disagree, the pre-given code wins.
+- Work only with the task and the given references. If something is ambiguous, pick the simplest consistent variant and add a // Annahme: comment.`;
+const BUILTIN_REFS = [
+  { file: "plue-modelling-server.pdf", kind: "pdf", title: "PLÜ 11.12.2025 – Modelling: Server-Landschaft" },
+  { file: "plue-api-customers.pdf", kind: "pdf", title: "PLÜ 21.05.2026 – API: Customers/Activities" },
+  { file: "plf-2026-06-03.pdf", kind: "pdf", title: "PLF 03.06.2026 – alle drei Teile" },
+  { file: "seed.md", kind: "text", title: "Prüfungs-Seed: Aufbau und Gerüste" },
+];
+let claudeMode = "text", codeFiles = [], codeCur = -1, codeStop = false, codeTyping = false;
+const builtinCache = new Map();
+function instrKey(m) { return m === "code" ? "phonekb.claudeInstrCode" : "phonekb.claudeInstr"; }
+function applyClaudeMode() {
+  $("mText").classList.toggle("on", claudeMode === "text");
+  $("mCode").classList.toggle("on", claudeMode === "code");
+  document.body.classList.toggle("codemode", claudeMode === "code");
+  $("cInstr").value = lsGet(instrKey(claudeMode), claudeMode === "code" ? DEFAULT_CODE_INSTR : DEFAULT_INSTR);
+  $("cOut").placeholder = claudeMode === "code"
+    ? "The selected file appears here and can be edited. Type it with its Tippen button."
+    : "Claude's text appears here (you can edit it). It's stored on the Flipper: press Caps Lock on the PC to type it.";
+  renderTasks();
+}
+function setClaudeMode(m) {
+  if (m === claudeMode) return;
+  lsSet(instrKey(claudeMode), $("cInstr").value);
+  claudeMode = m; lsSet("phonekb.claudeMode", m); applyClaudeMode();
+}
+$("mText").onclick = () => setClaudeMode("text");
+$("mCode").onclick = () => setClaudeMode("code");
+
+// ---- code answers: files ----
+const CODE_MARK = /^[ \t]*={2,}[ \t]*(?:DATEI|FILE)[ \t]*:?[ \t]*(.+?)[ \t]*=*[ \t]*$/gim;
+function cleanCode(t) {
+  return t.replace(/\r\n?/g, "\n").split("\n").filter((l) => !/^[ \t]*```/.test(l))
+    .map((l) => l.replace(/[ \t]+$/, "")).join("\n").replace(/\n{4,}/g, "\n\n\n").trim();
+}
+function flat(code) { return code.split("\n").map((l) => l.replace(/^[ \t]+/, "")).join("\n"); }   // indentation comes from the editor
+function parseCodeFiles(text) {
+  const out = []; let m, last = 0, path = null;
+  CODE_MARK.lastIndex = 0;
+  while ((m = CODE_MARK.exec(text))) {
+    if (path) out.push({ path, code: cleanCode(text.slice(last, m.index)) });
+    path = m[1].replace(/[`*]/g, "").replace(/^\.\//, "").trim(); last = CODE_MARK.lastIndex;
+  }
+  if (path) out.push({ path, code: cleanCode(text.slice(last)) });
+  else { const all = cleanCode(text); if (all) out.push({ path: "Notizen.txt", code: all }); }
+  return out.filter((f) => f.code).map((f) => ({ path: f.path, code: flat(f.code), typed: false }));
+}
+function renderFiles() {
+  const el = $("cFiles"); el.innerHTML = "";
+  codeFiles.forEach((f, i) => {
+    const d = document.createElement("div");
+    d.className = "cfile" + (i === codeCur ? " cur" : "") + (f.typed ? " done" : "");
+    const p = document.createElement("div"); p.className = "p"; p.textContent = f.path;
+    const small = document.createElement("small"); small.textContent = f.code.split("\n").length + " lines"; p.appendChild(small);
+    p.onclick = () => { codeCur = i; $("cOut").value = f.code; renderFiles(); };
+    const b = document.createElement("button"); b.textContent = f.typed ? "Again" : "Tippen";
+    b.onclick = () => typeFile(i);
+    d.append(p, b); el.appendChild(d);
+  });
+}
+async function typeFile(i) {
+  const f = codeFiles[i]; if (!f) return;
+  codeStop = false; codeCur = i; $("cOut").value = f.code; renderFiles();
+  markBoxTyped();
+  codeTyping = true;
+  try { await typeBulk(f.code); } finally { codeTyping = false; }
+  if (!claudeBusy) renderFiles();
+}
+function advanceCode() {
+  if (claudeMode !== "code" || codeStop || !codeFiles.length || !$("cAuto").checked) return;
+  if (codeCur >= 0) codeFiles[codeCur].typed = true;
+  const next = codeFiles[codeCur + 1];
+  if (!next) { renderFiles(); cMsg("All files typed. Format now: VS Code Strg+K Strg+F, Visual Studio Strg+E, D.", "good"); return; }
+  codeCur++; setBoxText(next.code); renderFiles();
+  cMsg(`File ${codeCur + 1} of ${codeFiles.length} ready: press Caps Lock on the PC.`);
+}
+async function builtinBlocks() {
+  if (!$("cBuiltin").checked) return [];
+  const out = [];
+  for (const b of BUILTIN_REFS) {
+    try {
+      let blk = builtinCache.get(b.file);
+      if (!blk) {
+        cMsg("Loading the exam examples…");
+        const r = await fetch("code/" + b.file, { cache: "force-cache" });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        blk = b.kind === "pdf"
+          ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: bytesToB64(new Uint8Array(await r.arrayBuffer())) }, title: b.title }
+          : { type: "document", source: { type: "text", media_type: "text/plain", data: await r.text() }, title: b.title };
+        builtinCache.set(b.file, blk);
+      }
+      out.push(blk);
+    } catch (e) { cMsg("An exam example didn't load (" + b.file + "). Offline?", "bad"); }
+  }
+  return out;
+}
 const TASK_EDGE = 2576, REF_EDGE = 1568;   // long edge in px: tasks full detail, references cheaper
 // Claude Opus 5.5, $ per million tokens: input, cache write (5 min), cache read, output
 const PRICE = { in: 4, write: 5, read: 0.2, out: 20 };
@@ -2042,7 +2183,7 @@ function renderThumbs(el, list, onRemove) {
 function renderTasks() {
   renderThumbs($("cTasks"), claudeTasks, (i) => { claudeTasks.splice(i, 1); renderTasks(); });
   $("cGo").disabled = !!claudeBusy;
-  $("cGo").textContent = claudeBusy ? "Writing…" : "Write text";
+  $("cGo").textContent = claudeBusy ? (claudeMode === "code" ? "Writing code…" : "Writing…") : (claudeMode === "code" ? "Write code" : "Write text");
 }
 async function addTasks(files) {
   for (const f of files) {
@@ -2245,10 +2386,11 @@ $("cRefClear").onclick = async () => {
 // ---- settings
 (function () {
   $("cKey").value = lsGet("phonekb.claudeKey", "");
-  $("cInstr").value = lsGet("phonekb.claudeInstr", DEFAULT_INSTR);
+  claudeMode = lsGet("phonekb.claudeMode", "text") === "code" ? "code" : "text";
+  applyClaudeMode();
   $("cEffort").value = lsGet("phonekb.claudeEffort", "high");
   $("cKey").addEventListener("change", () => lsSet("phonekb.claudeKey", $("cKey").value.trim()));
-  $("cInstr").addEventListener("change", () => lsSet("phonekb.claudeInstr", $("cInstr").value.trim() ? $("cInstr").value : DEFAULT_INSTR));
+  $("cInstr").addEventListener("change", () => lsSet(instrKey(claudeMode), $("cInstr").value.trim() ? $("cInstr").value : (claudeMode === "code" ? DEFAULT_CODE_INSTR : DEFAULT_INSTR)));
   $("cEffort").addEventListener("change", () => lsSet("phonekb.claudeEffort", $("cEffort").value));
 })();
 
@@ -2276,8 +2418,10 @@ async function writeWithClaude() {
     const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true, maxRetries: 2 });
     const img = (b64) => ({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: b64 } });
     const content = [];
-    if (claudeRefs.length) {
+    const builtins = await builtinBlocks();
+    if (builtins.length || claudeRefs.length) {
       content.push({ type: "text", text: "References (Kontext):" });
+      builtins.forEach((b) => content.push(b));
       claudeRefs.forEach((r) => content.push(
         r.kind === "pdf" ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: r.b64 }, title: r.name || "PDF" } :
         r.kind === "text" ? { type: "document", source: { type: "text", media_type: "text/plain", data: r.text }, title: r.name || "Text" } :
@@ -2294,7 +2438,9 @@ async function writeWithClaude() {
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",   // if Opus declines, the API retries on a fallback model
       output_config: { effort: $("cEffort").value || "high" },
-      system: ($("cInstr").value.trim() || DEFAULT_INSTR) + "\n\n" + FORMAT_RULE + "\n\n" + SOURCE_RULE,
+      system: claudeMode === "code"
+        ? CODE_RULES + "\n\nYour standing instruction from the student (context, may be in German):\n" + ($("cInstr").value.trim() || DEFAULT_CODE_INSTR)
+        : ($("cInstr").value.trim() || DEFAULT_INSTR) + "\n\n" + FORMAT_RULE + "\n\n" + SOURCE_RULE,
       messages: [{ role: "user", content }],
     };
     // Web search only for a short typed task without photos (it names a text instead of giving it).
@@ -2332,13 +2478,24 @@ async function writeWithClaude() {
     // The answer is the text after the last search (anything before it is Claude talking to itself)
     let last = -1;
     all.forEach((blk, i) => { if (blk.type === "server_tool_use" || /tool_result$/.test(blk.type)) last = i; });
-    const text = plainText(all.slice(last + 1).filter((blk) => blk.type === "text").map((blk) => blk.text).join(""));
-    if (!text) throw new Error("Claude sent no text back. Try again.");
-    setBoxText(text);
+    const raw = all.slice(last + 1).filter((blk) => blk.type === "text").map((blk) => blk.text).join("");
     const cost = (usage.in * PRICE.in + usage.write * PRICE.write + usage.read * PRICE.read + usage.out * PRICE.out) / 1e6 + usage.searches * 0.01;
-    const words = text.split(/\s+/).length;
-    cMsg(`Done: ${words} words (≈ $${cost.toFixed(2)}${usage.searches ? `, searched online ${usage.searches}×` : ""})` + (msg.stop_reason === "max_tokens" ? " — cut off at the length limit!" : "") +
-      (connected ? ". Press Caps Lock on the PC to type it." : ". Connect to the Flipper to store it."), msg.stop_reason === "max_tokens" ? "bad" : "good");
+    const burnt = (msg.stop_reason === "max_tokens" ? " — cut off at the length limit!" : "") + (usage.searches ? `, searched online ${usage.searches}×` : "");
+    if (claudeMode === "code") {
+      const files = parseCodeFiles(raw);
+      if (!files.length) throw new Error("No files in Claude's answer. Try again.");
+      codeFiles = files; codeCur = 0; codeStop = true; renderFiles();
+      setBoxText(files[0].code); renderFiles();
+      const big = files.find((f) => f.code.length > RUN_MAX_CHARS);
+      cMsg(`${files.length} ${files.length === 1 ? "file" : "files"} (≈ $${cost.toFixed(2)}${burnt}). Open the file in the IDE, then press Caps Lock on the PC.`
+        + (big ? " Warning: " + big.path + " is too long for the Flipper, it will be sent while typing." : ""), "good");
+    } else {
+      const text = plainText(raw);
+      if (!text) throw new Error("Claude sent no text back. Try again.");
+      setBoxText(text);
+      cMsg(`Done: ${text.split(/\s+/).length} words (≈ $${cost.toFixed(2)}${burnt})` +
+        (connected ? ". Press Caps Lock on the PC to type it." : ". Connect to the Flipper to store it."), msg.stop_reason === "max_tokens" ? "bad" : "good");
+    }
   } catch (e) {
     if (ctl.cancelled) { cMsg("Cancelled."); }
     else if (Anthropic && e instanceof Anthropic.AuthenticationError) cMsg("The API key was rejected. Check it in Claude settings.", "bad");
@@ -2360,7 +2517,8 @@ $("cStop").onclick = () => {
 };
 $("cPause").onclick = togglePause;
 $("claudeBtn").onclick = () => {
-  $("cOut").value = $("bulk").value; showStoreInfo(); renderTasks();
+  if (claudeMode === "text") $("cOut").value = $("bulk").value;
+  showStoreInfo(); renderTasks(); renderFiles();
   $("cdot").classList.toggle("on", connected);
   if (!$("cKey").value) $("cSet").open = true;
   $("cpanel").classList.add("open");
