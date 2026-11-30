@@ -320,7 +320,7 @@
     <h4 class="textonly">Text to type</h4>
     <h4 class="codeonly">Files to type</h4>
     <div id="cFiles"></div>
-    <div class="codehint codeonly">Open (or create) the file in the IDE, then <b>Tippen</b>. Indentation is left to the editor. After all files: format (VS Code Strg+K Strg+F, Visual Studio Strg+E, D). Caps Lock pauses, Stop ends.</div>
+    <div class="codehint codeonly">Open (or create) the file in Rider, then <b>Tippen</b>. Indentation is left to the editor. After all files: format with Strg+Alt+L. Caps Lock pauses, Stop ends.</div>
     <textarea id="cOut" placeholder="Claude's text appears here (you can edit it). It's stored on the Flipper: press Caps Lock on the PC to type it."></textarea>
     <div id="cStore" class="storeinfo"></div>
     <div class="row r2"><button id="cPause" class="pausebtn">Pause</button><button id="cStop">Stop</button></div>
@@ -328,11 +328,12 @@
   <details id="cSet">
     <summary>Claude settings</summary>
     <label>API key (stays on this phone)<input id="cKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…"></label>
-    <label>Instruction<textarea id="cInstr"></textarea></label>
+    <label class="textonly">Instruction (text tasks)<textarea id="cInstr"></textarea></label>
+    <label class="codeonly">Instruction (code tasks)<textarea id="cInstrCode"></textarea></label>
     <label class="codeonly"><input id="cAuto" type="checkbox" checked> Hand the next file over after each one (Caps Lock still starts it)</label>
     <label class="codeonly"><input id="cBuiltin" type="checkbox" checked> Exam examples as references (PLÜ/PLF PDFs + seed conventions), from this site</label>
     <label>Effort<select id="cEffort"><option value="low">Low (fastest)</option><option value="medium">Medium</option><option value="high">High (best texts)</option></select></label>
-    <label>References (sent with every task; images, PDF, Word, PowerPoint, Excel, text…): <span id="cRefCount">none</span></label>
+    <label><span class="textonly">References for text tasks</span><span class="codeonly">References for code tasks</span> (images, PDF, Word, text…): <span id="cRefCount">none</span></label>
     <div class="row r2" style="padding: 6px 4px 0"><button id="cRefAdd">Add references</button><button id="cRefClear">Remove all</button></div>
     <input id="cRefIn" type="file" multiple hidden>
     <div id="cRefs" class="thumbs small" style="padding: 6px 4px 0"></div>
@@ -2023,7 +2024,7 @@ Rules:
 - Service: no EF, no ASP.NET. Plain classes, LINQ, result DTOs, custom exceptions, [Theory]/[InlineData] and border cases, test data built inside the tests.
 - API: [ApiController], route api/..., exactly the status codes the task asks for (200, 201 + CreatedAtAction, 204, 400, 404, 409). DTOs out, commands in with FluentValidation validators. Service interface plus stub throwing NotImplementedException, registered in Program.cs. Tests through TestWebApplicationFactory with Substitute.For<IService>(), checking status and data, with Received(1)/DidNotReceive() where it matters. Enums as JSON text via JsonStringEnumConverter. Top grade means pagination (?page=&pageSize=, defaults, 1..100, else 400) and HATEOAS links in the DTO.
 - Theory questions: answer them in YOUR-NAME-answers-to-theory-questions.md as "1b, 2a, ..." with the short reason the task asks for, as the last file.
-- The exam PC is Windows 10 with a German keyboard: identifiers ASCII, umlauts only in comments and strings.
+- The exam PC is Windows 10 with a German keyboard and JetBrains Rider; identifiers ASCII, umlauts only in comments and strings. The code is typed flat, Rider's auto-indent adds the indentation (the student formats with Strg+Alt+L).
 - A PLÜ has only TWO of the three parts: produce files only for the parts the task really asks for. Never add files for a part that isn't in the task.
 - The seed or the task may already contain code (classes, interfaces, DTOs, tests, a partial controller). Read it from the photos and build on it: keep its names, namespaces, signatures and existing members, only add or change what the task requires, and output a given file only when it has to change (then complete). If the task's wording and the pre-given code disagree, the pre-given code wins.
 - Work only with the task and the given references. If something is ambiguous, pick the simplest consistent variant and add a // Annahme: comment.`;
@@ -2034,13 +2035,17 @@ const BUILTIN_REFS = [
   { file: "seed.md", kind: "text", title: "Prüfungs-Seed: Aufbau und Gerüste" },
 ];
 let claudeMode = "text", codeFiles = [], codeCur = -1, codeStop = false, codeTyping = false;
+let claudeTextRefs = [], claudeCodeRefs = [];
+const refsOf = (m = claudeMode) => (m === "code" ? claudeCodeRefs : claudeTextRefs);
+const setRefs = (m, list) => { if (m === "code") claudeCodeRefs = list; else claudeTextRefs = list; };
 const builtinCache = new Map();
-function instrKey(m) { return m === "code" ? "phonekb.claudeInstrCode" : "phonekb.claudeInstr"; }
 function applyClaudeMode() {
   $("mText").classList.toggle("on", claudeMode === "text");
   $("mCode").classList.toggle("on", claudeMode === "code");
   document.body.classList.toggle("codemode", claudeMode === "code");
-  $("cInstr").value = lsGet(instrKey(claudeMode), claudeMode === "code" ? DEFAULT_CODE_INSTR : DEFAULT_INSTR);
+  $("cInstr").value = lsGet("phonekb.claudeInstr", DEFAULT_INSTR);
+  $("cInstrCode").value = lsGet("phonekb.claudeInstrCode", DEFAULT_CODE_INSTR);
+  renderRefs();
   $("cOut").placeholder = claudeMode === "code"
     ? "The selected file appears here and can be edited. Type it with its Tippen button."
     : "Claude's text appears here (you can edit it). It's stored on the Flipper: press Caps Lock on the PC to type it.";
@@ -2048,7 +2053,6 @@ function applyClaudeMode() {
 }
 function setClaudeMode(m) {
   if (m === claudeMode) return;
-  lsSet(instrKey(claudeMode), $("cInstr").value);
   claudeMode = m; lsSet("phonekb.claudeMode", m); applyClaudeMode();
 }
 $("mText").onclick = () => setClaudeMode("text");
@@ -2097,12 +2101,12 @@ function advanceCode() {
   if (claudeMode !== "code" || codeStop || !codeFiles.length || !$("cAuto").checked) return;
   if (codeCur >= 0) codeFiles[codeCur].typed = true;
   const next = codeFiles[codeCur + 1];
-  if (!next) { renderFiles(); cMsg("All files typed. Format now: VS Code Strg+K Strg+F, Visual Studio Strg+E, D.", "good"); return; }
+  if (!next) { renderFiles(); cMsg("All files typed. Now format: Strg+Alt+L in Rider.", "good"); return; }
   codeCur++; setBoxText(next.code); renderFiles();
   cMsg(`File ${codeCur + 1} of ${codeFiles.length} ready: press Caps Lock on the PC.`);
 }
 async function builtinBlocks() {
-  if (!$("cBuiltin").checked) return [];
+  if (claudeMode !== "code" || !$("cBuiltin").checked) return [];
   const out = [];
   for (const b of BUILTIN_REFS) {
     try {
@@ -2124,7 +2128,7 @@ async function builtinBlocks() {
 const TASK_EDGE = 2576, REF_EDGE = 1568;   // long edge in px: tasks full detail, references cheaper
 // Claude Opus 5.5, $ per million tokens: input, cache write (5 min), cache read, output
 const PRICE = { in: 4, write: 5, read: 0.2, out: 20 };
-let Anthropic = null, claudeTasks = [], claudeRefs = [], claudeBusy = null;
+let Anthropic = null, claudeTasks = [], claudeBusy = null;
 
 function cMsg(text, kind = "") {
   const el = $("cMsg"); el.textContent = text || ""; el.className = "cmsg " + kind;
@@ -2348,18 +2352,21 @@ async function refTx(mode, fn) {
   });
 }
 async function loadRefs() {
-  try { claudeRefs = (await refTx("readonly", (st) => st.getAll())) || []; } catch (e) { claudeRefs = []; }
-  claudeRefs.forEach((r) => { if (!r.kind) r.kind = "image"; if (r.kind === "image") r.url = "data:image/jpeg;base64," + r.b64; });
+  let all = [];
+  try { all = (await refTx("readonly", (st) => st.getAll())) || []; } catch (e) {}
+  claudeTextRefs = all.filter((r) => (r.set || "text") === "text");
+  claudeCodeRefs = all.filter((r) => r.set === "code");
+  [claudeTextRefs, claudeCodeRefs].forEach((l) => l.forEach((r) => { if (!r.kind) r.kind = "image"; if (r.kind === "image") r.url = "data:image/jpeg;base64," + r.b64; }));
   renderRefs();
 }
 function renderRefs() {
-  const n = (k) => claudeRefs.filter((r) => r.kind === k).length, parts = [];
+  const claudeRefs = refsOf(), n = (k) => claudeRefs.filter((r) => r.kind === k).length, parts = [];
   if (n("image")) parts.push(n("image") + (n("image") === 1 ? " image" : " images"));
   if (n("pdf")) parts.push(n("pdf") + " PDF");
   if (n("text")) parts.push(n("text") + (n("text") === 1 ? " document" : " documents"));
   $("cRefCount").textContent = parts.length ? parts.join(", ") : "none";
   renderThumbs($("cRefs"), claudeRefs, async (i) => {
-    try { await refTx("readwrite", (st) => st.delete(claudeRefs[i].id)); } catch (e) {}
+    try { await refTx("readwrite", (st) => st.delete(refsOf()[i].id)); } catch (e) {}
     await loadRefs();
   });
 }
@@ -2370,16 +2377,17 @@ $("cRefIn").onchange = async (e) => {
   let n = 0; const failed = [];
   for (const f of files) {
     cMsg(`Saving references… ${++n}/${files.length}`);
-    try { const rec = await readReference(f); await refTx("readwrite", (st) => st.add(rec)); }
+    try { const rec = await readReference(f); rec.set = claudeMode; await refTx("readwrite", (st) => st.add(rec)); }
     catch (err) { failed.push((f.name || "a file") + ": " + err.message); }
   }
   await loadRefs();
   if (failed.length) cMsg("Not added: " + failed.join("; "), "bad");
-  else cMsg(`${claudeRefs.length} references saved on this phone.`, "good");
+  else cMsg(`${refsOf().length} ${claudeMode === "code" ? "code" : "text"} references saved on this phone.`, "good");
 };
 $("cRefClear").onclick = async () => {
-  if (!claudeRefs.length || !confirm(`Remove all ${claudeRefs.length} references from this phone?`)) return;
-  try { await refTx("readwrite", (st) => st.clear()); } catch (e) {}
+  if (!refsOf().length || !confirm(`Remove all ${refsOf().length} ${claudeMode === "code" ? "code" : "text"} references from this phone?`)) return;
+  const ids = refsOf().map((r) => r.id);   // only this mode's set, not the other one
+  try { await refTx("readwrite", (st) => ids.forEach((id) => st.delete(id))); } catch (e) {}
   await loadRefs();
 };
 
@@ -2390,7 +2398,8 @@ $("cRefClear").onclick = async () => {
   applyClaudeMode();
   $("cEffort").value = lsGet("phonekb.claudeEffort", "high");
   $("cKey").addEventListener("change", () => lsSet("phonekb.claudeKey", $("cKey").value.trim()));
-  $("cInstr").addEventListener("change", () => lsSet(instrKey(claudeMode), $("cInstr").value.trim() ? $("cInstr").value : (claudeMode === "code" ? DEFAULT_CODE_INSTR : DEFAULT_INSTR)));
+  $("cInstr").addEventListener("change", () => lsSet("phonekb.claudeInstr", $("cInstr").value.trim() ? $("cInstr").value : DEFAULT_INSTR));
+  $("cInstrCode").addEventListener("change", () => lsSet("phonekb.claudeInstrCode", $("cInstrCode").value.trim() ? $("cInstrCode").value : DEFAULT_CODE_INSTR));
   $("cEffort").addEventListener("change", () => lsSet("phonekb.claudeEffort", $("cEffort").value));
 })();
 
@@ -2418,6 +2427,7 @@ async function writeWithClaude() {
     const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true, maxRetries: 2 });
     const img = (b64) => ({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: b64 } });
     const content = [];
+    const claudeRefs = refsOf();
     const builtins = await builtinBlocks();
     if (builtins.length || claudeRefs.length) {
       content.push({ type: "text", text: "References (Kontext):" });
@@ -2439,7 +2449,7 @@ async function writeWithClaude() {
       fallbacks: "default",   // if Opus declines, the API retries on a fallback model
       output_config: { effort: $("cEffort").value || "high" },
       system: claudeMode === "code"
-        ? CODE_RULES + "\n\nYour standing instruction from the student (context, may be in German):\n" + ($("cInstr").value.trim() || DEFAULT_CODE_INSTR)
+        ? CODE_RULES + "\n\nYour standing instruction from the student (context, may be in German):\n" + ($("cInstrCode").value.trim() || DEFAULT_CODE_INSTR)
         : ($("cInstr").value.trim() || DEFAULT_INSTR) + "\n\n" + FORMAT_RULE + "\n\n" + SOURCE_RULE,
       messages: [{ role: "user", content }],
     };
