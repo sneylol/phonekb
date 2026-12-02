@@ -2026,6 +2026,7 @@ Rules:
 - Theory questions: answer them in YOUR-NAME-answers-to-theory-questions.md as "1b, 2a, ..." with the short reason the task asks for, as the last file.
 - The exam PC is Windows 10 with a German keyboard and JetBrains Rider; identifiers ASCII, umlauts only in comments and strings. The code is typed flat, Rider's auto-indent adds the indentation (the student formats with Strg+Alt+L).
 - The reference "Seed-Projekt: komplette Ordnerstruktur + alle Dateien" is the exact, unchanged exam project. Use its folder layout and existing files as the single source of truth for every path, project name, namespace and the demo code you replace; never invent a different structure.
+- The reference "Musterlösungen (Stil-Vorlage)" holds fully solved practice exams. Match that style closely for everything you write: the same folder/file split (Model/Entities.cs, Enums.cs, RichTypes.cs, Dtos.cs, Cmds/, Exceptions/, Services/, Controllers/), naming, constructor validation, value objects as records, EF configuration approach, service/LINQ shape, controller + FluentValidation layout, and test structure (TestWebApplicationFactory + NSubstitute, [Theory]/[InlineData], Shouldly). Make the current task's solution look like it came from the same author. Only deviate where the task needs something the examples do not cover, and then stay in the same style.
 - A PLÜ has only TWO of the three parts: produce files only for the parts the task really asks for. Never add files for a part that isn't in the task.
 - The seed or the task may already contain code (classes, interfaces, DTOs, tests, a partial controller). Read it from the photos and build on it: keep its names, namespaces, signatures and existing members, only add or change what the task requires, and output a given file only when it has to change (then complete). If the task's wording and the pre-given code disagree, the pre-given code wins.
 - Work only with the task and the given references. If something is ambiguous, pick the simplest consistent variant and add a // Annahme: comment.`;
@@ -2035,6 +2036,7 @@ const BUILTIN_REFS = [
   { file: "plf-2026-06-03.pdf", kind: "pdf", title: "PLF 03.06.2026 – alle drei Teile" },
   { file: "seed.md", kind: "text", title: "Prüfungs-Seed: Aufbau und Gerüste" },
   { file: "seed-project.md", kind: "text", title: "Seed-Projekt: komplette Ordnerstruktur + alle Dateien" },
+  { file: "musterloesungen.md", kind: "text", title: "Musterlösungen (Stil-Vorlage): 3 gelöste Probe-PLÜs" },
 ];
 let claudeMode = "text", codeFiles = [], codeCur = -1, codeStop = false;
 let claudeTextRefs = [], claudeCodeRefs = [];
