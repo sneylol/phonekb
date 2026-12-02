@@ -320,7 +320,7 @@
     <h4 class="textonly">Text to type</h4>
     <h4 class="codeonly">Files to type</h4>
     <div id="cFiles"></div>
-    <div class="codehint codeonly">No phone needed: create the file in Rider, press <b>Caps Lock</b> on the PC and it types. After each file the next one is ready; create it in Rider and press Caps Lock again. Caps Lock also pauses/resumes while typing; Stop ends. (<b>Tippen</b> is a fallback if Caps Lock isn't available.) Indentation is Rider's; format at the end with Strg+Alt+L.</div>
+    <div class="codehint codeonly">No phone needed: create the file in Rider, press <b>Caps Lock</b> on the PC and it types. After each file the next one is ready; create it in Rider and press Caps Lock again. Caps Lock also pauses/resumes while typing; Stop ends. (<b>Tippen</b> is a fallback if Caps Lock isn't available.) Indentation is Rider's; format at the end with Strg+Alt+L. The shared settings (Letter delay, Humanize, WPM, Typos, Thinking) apply here too — turn Humanize off for clean, fast code.</div>
     <textarea id="cOut" placeholder="Claude's text appears here (you can edit it). It's stored on the Flipper: press Caps Lock on the PC to type it."></textarea>
     <div id="cStore" class="storeinfo"></div>
     <div class="row r2"><button id="cPause" class="pausebtn">Pause</button><button id="cStop">Stop</button></div>
@@ -964,7 +964,7 @@ function toAscii(s) {
 function typeText(s, human = false) {
   s = toAscii(s);
   if (!s) return;
-  const op = human && humanOn() && !codeTyping ? OP.HTEXT : OP.TEXT;
+  const op = human && humanOn() ? OP.HTEXT : OP.TEXT;
   if (mods) {                          // e.g. Ctrl armed + "c" => Ctrl+C
     for (const ch of s) { const k = charToKey(ch); if (k) tap(k); }
     return;
@@ -1192,7 +1192,7 @@ function storeNow() {
   const box = $("bulk").value;
   let text = ($("capsClip").checked || claudeMode === "code") && box !== typedText ? toAscii(box) : "";
   if (text.length > STORE_MAX_CHARS) text = "";   // too long: never store a cut-off text (Send text streams it)
-  sendStore(text, humanOn() && claudeMode !== "code");   // code is never humanised (no typos/pauses)
+  sendStore(text, humanOn());
   if (!text) storing = false;
   storedText = text ? box : null;
   showStoreInfo();
@@ -1249,7 +1249,7 @@ async function typeOnFlipper(raw, capsBefore) {
     const part = bytes.slice(i, i + TEXT_CHUNK);
     send(OP.RUN_DATA, part.length, ...part);
   }
-  send(OP.RUN_END, ((humanOn() && !codeTyping) ? 1 : 0) | (capsBefore === null ? 0 : (2 | (capsBefore ? 4 : 0))));
+  send(OP.RUN_END, (humanOn() ? 1 : 0) | (capsBefore === null ? 0 : (2 | (capsBefore ? 4 : 0))));
   await waitFlipperDone(() => {
     if (!paused) setStatus(`Sending the text to the Flipper… ${Math.min(99, Math.round((flipperDone - doneBefore) / total * 100))}%`, connected);
     return bulkCancel;
@@ -2036,7 +2036,7 @@ const BUILTIN_REFS = [
   { file: "seed.md", kind: "text", title: "Prüfungs-Seed: Aufbau und Gerüste" },
   { file: "seed-project.md", kind: "text", title: "Seed-Projekt: komplette Ordnerstruktur + alle Dateien" },
 ];
-let claudeMode = "text", codeFiles = [], codeCur = -1, codeStop = false, codeTyping = false;
+let claudeMode = "text", codeFiles = [], codeCur = -1, codeStop = false;
 let claudeTextRefs = [], claudeCodeRefs = [];
 const refsOf = (m = claudeMode) => (m === "code" ? claudeCodeRefs : claudeTextRefs);
 const setRefs = (m, list) => { if (m === "code") claudeCodeRefs = list; else claudeTextRefs = list; };
@@ -2095,8 +2095,7 @@ async function typeFile(i) {
   const f = codeFiles[i]; if (!f) return;
   codeStop = false; codeCur = i; $("cOut").value = f.code; renderFiles();
   markBoxTyped();
-  codeTyping = true;
-  try { await typeBulk(f.code); } finally { codeTyping = false; }
+  try { await typeBulk(f.code); } finally {}
   if (!claudeBusy) renderFiles();
 }
 function advanceCode() {
