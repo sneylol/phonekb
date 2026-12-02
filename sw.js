@@ -1,5 +1,5 @@
 // Offline cache for Phone Keyboard. Bump VERSION when you change any file.
-const VERSION = "phonekb-v49-maxtok";
+const VERSION = "phonekb-v50-capschain";
 const FILES = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png",
   "./code/seed.md", "./code/plue-modelling-server.pdf", "./code/plue-api-customers.pdf", "./code/plf-2026-06-03.pdf", "./code/seed-project.md"];
 

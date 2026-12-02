@@ -320,7 +320,7 @@
     <h4 class="textonly">Text to type</h4>
     <h4 class="codeonly">Files to type</h4>
     <div id="cFiles"></div>
-    <div class="codehint codeonly">Open (or create) the file in Rider, then <b>Tippen</b>. Indentation is left to the editor. After all files: format with Strg+Alt+L. Caps Lock pauses, Stop ends.</div>
+    <div class="codehint codeonly">No phone needed: create the file in Rider, press <b>Caps Lock</b> on the PC and it types. After each file the next one is ready; create it in Rider and press Caps Lock again. Caps Lock also pauses/resumes while typing; Stop ends. (<b>Tippen</b> is a fallback if Caps Lock isn't available.) Indentation is Rider's; format at the end with Strg+Alt+L.</div>
     <textarea id="cOut" placeholder="Claude's text appears here (you can edit it). It's stored on the Flipper: press Caps Lock on the PC to type it."></textarea>
     <div id="cStore" class="storeinfo"></div>
     <div class="row r2"><button id="cPause" class="pausebtn">Pause</button><button id="cStop">Stop</button></div>
@@ -330,7 +330,7 @@
     <label>API key (stays on this phone)<input id="cKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…"></label>
     <label class="textonly">Instruction (text tasks)<textarea id="cInstr"></textarea></label>
     <label class="codeonly">Instruction (code tasks)<textarea id="cInstrCode"></textarea></label>
-    <label class="codeonly"><input id="cAuto" type="checkbox" checked> Hand the next file over after each one (Caps Lock still starts it)</label>
+    <label class="codeonly"><input id="cAuto" type="checkbox" checked> Caps Lock chain: start each file with Caps Lock, auto-advance to the next</label>
     <label class="codeonly"><input id="cBuiltin" type="checkbox" checked> Exam examples as references (PLÜ/PLF PDFs + seed conventions), from this site</label>
     <label>Effort<select id="cEffort"><option value="low">Low (fastest)</option><option value="medium">Medium</option><option value="high">High (best texts)</option></select></label>
     <label><span class="textonly">References for text tasks</span><span class="codeonly">References for code tasks</span> (images, PDF, Word, text…): <span id="cRefCount">none</span></label>
@@ -1150,11 +1150,11 @@ function markBoxTyped() {
 let storeTimer = null, storing = false, storedReady = false, storedText = null, typedText = null;
 let storeEndAt = 0, storeFailed = false;   // sentBytes after the last STORE_END; the Flipper refused it
 const STORE_MAX_CHARS = 20000;
-function storeAvailable() { return connected && flipperVersion >= 3 && $("capsClip").checked; }
+function storeAvailable() { return connected && flipperVersion >= 3 && ($("capsClip").checked || claudeMode === "code"); }
 function showStoreInfo() {
   const el = $("storeInfo"), box = $("bulk").value;
   let text = "", ok = false;
-  if (connected && flipperVersion >= 3 && $("capsClip").checked && box) {
+  if (connected && flipperVersion >= 3 && ($("capsClip").checked || claudeMode === "code") && box) {
     if (typedText !== box && toAscii(box).length > STORE_MAX_CHARS) text = "Too long to store on the Flipper (over 20,000 characters): tap Send text instead (keep the phone on).";
     else if (storeFailed && typedText !== box) text = "The Flipper couldn't save the text (SD card?), so Caps Lock can't type it: tap Send text instead.";
     else if (storedReady && storedText === box) { text = "✓ Stored on the Flipper: press Caps Lock on the PC to type it (you can lock the phone)"; ok = true; }
@@ -1190,7 +1190,7 @@ function storeNow() {
   if (!connected || flipperVersion < 3) return;
   if (paused || bulkRunning) { scheduleStore(1500); return; }   // input is held while paused; don't mix with typing
   const box = $("bulk").value;
-  let text = $("capsClip").checked && box !== typedText ? toAscii(box) : "";
+  let text = ($("capsClip").checked || claudeMode === "code") && box !== typedText ? toAscii(box) : "";
   if (text.length > STORE_MAX_CHARS) text = "";   // too long: never store a cut-off text (Send text streams it)
   sendStore(text, humanOn());
   if (!text) storing = false;
@@ -2105,7 +2105,7 @@ function advanceCode() {
   const next = codeFiles[codeCur + 1];
   if (!next) { renderFiles(); cMsg("All files typed. Now format: Strg+Alt+L in Rider.", "good"); return; }
   codeCur++; setBoxText(next.code); renderFiles();
-  cMsg(`File ${codeCur + 1} of ${codeFiles.length} ready: press Caps Lock on the PC.`);
+  cMsg(`File ${codeCur + 1} of ${codeFiles.length} (${next.path}): create it in Rider, then press Caps Lock.`);
 }
 async function builtinBlocks() {
   if (claudeMode !== "code" || !$("cBuiltin").checked) return [];
@@ -2500,7 +2500,7 @@ async function writeWithClaude() {
       setBoxText(files[0].code); renderFiles();
       const big = files.find((f) => f.code.length > RUN_MAX_CHARS);
       const cut = msg.stop_reason === "max_tokens";
-      cMsg(`${files.length} ${files.length === 1 ? "file" : "files"} (≈ $${cost.toFixed(2)}${burnt}). Open the file in the IDE, then press Caps Lock on the PC.`
+      cMsg(`${files.length} ${files.length === 1 ? "file" : "files"} (≈ $${cost.toFixed(2)}${burnt}). Create ${files[0].path} in Rider, then press Caps Lock on the PC.`
         + (cut ? ` The last file (${files[files.length - 1].path}) is probably incomplete — do the rest in a second run (e.g. "nur die Tests" or "nur den Controller").` : "")
         + (big ? " Note: " + big.path + " is long, it is sent while typing." : ""), cut ? "bad" : "good");
     } else {
