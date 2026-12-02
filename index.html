@@ -1192,7 +1192,7 @@ function storeNow() {
   const box = $("bulk").value;
   let text = ($("capsClip").checked || claudeMode === "code") && box !== typedText ? toAscii(box) : "";
   if (text.length > STORE_MAX_CHARS) text = "";   // too long: never store a cut-off text (Send text streams it)
-  sendStore(text, humanOn());
+  sendStore(text, humanOn() && claudeMode !== "code");   // code is never humanised (no typos/pauses)
   if (!text) storing = false;
   storedText = text ? box : null;
   showStoreInfo();
